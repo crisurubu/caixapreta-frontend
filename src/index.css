@@ -1,0 +1,20 @@
+@import "tailwindcss";
+/* RESET E ESTABILIZAÇÃO DO LEAFLET */
+.leaflet-container {
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 1;
+    background-color: #1e1f22 !important; /* Cor de fundo idêntica ao seu tema */
+}
+
+/* Remove a borda branca que o Leaflet coloca por padrão em alguns navegadores */
+.leaflet-vbox-container {
+    border: none !important;
+}
+
+/* Garante que as imagens do mapa (tiles) não tenham bordas estranhas */
+.leaflet-tile-container img {
+    box-shadow: 0 0 1px rgba(0,0,0,0.05);
+}
+
+/* O QUE FAZ: Importa todo o framework Tailwind usando o novo sistema de processamento v4 */
