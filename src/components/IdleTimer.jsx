@@ -1,40 +1,46 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-const IdleTimer = ({ timeoutInMinutes = 30 }) => {
+const IdleTimer = ({ timeoutInMinutes = 720 }) => {
   const navigate = useNavigate();
-  const timeoutMs = timeoutInMinutes * 60 * 1000;
-  let timer;
+  
+  // GARANTIA: Se alguém passar um valor baixo (tipo 15) por erro nas rotas, 
+  // o componente força 720 minutos (12 horas) para o monitoramento.
+  const tempoFinal = timeoutInMinutes < 60 ? 720 : timeoutInMinutes;
+  const timeoutMs = tempoFinal * 60 * 1000;
+  
+  const timerRef = useRef(null);
 
   const handleLogout = useCallback(() => {
-    console.warn("Sessão encerrada por inatividade.");
-    localStorage.clear(); // Limpa Token, Role, etc.
+    // Adicionamos o horário no log para você saber exatamente quando ocorreu
+    console.warn(`Logout automático em: ${new Date().toLocaleTimeString()} - Motivo: Inatividade real de 12h.`);
+    localStorage.clear(); 
     navigate('/login');
   }, [navigate]);
 
   const resetTimer = useCallback(() => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(handleLogout, timeoutMs);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(handleLogout, timeoutMs);
   }, [handleLogout, timeoutMs]);
 
   useEffect(() => {
-    // Eventos que indicam que o usuário está ativo
-    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart'];
+    // 1. LIMPEZA BRUTA: Mata qualquer processo de timeout que sobrou na memória
+    for (let i = 0; i < 100; i++) {
+        window.clearTimeout(i);
+    }
 
-    // Inicia o timer
+    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click', 'wheel'];
+
     resetTimer();
 
-    // Adiciona os ouvintes de eventos
     events.forEach(event => document.addEventListener(event, resetTimer));
 
-    // Limpeza ao desmontar o componente
     return () => {
-      if (timer) clearTimeout(timer);
+      if (timerRef.current) clearTimeout(timerRef.current);
       events.forEach(event => document.removeEventListener(event, resetTimer));
     };
   }, [resetTimer]);
 
-  return null; // Este componente não renderiza nada visual
+  return null;
 };
-
 export default IdleTimer;

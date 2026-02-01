@@ -9,71 +9,113 @@ import api from '../../services/api';
 const DashHome = () => {
   const navigate = useNavigate();
   const [vehicles, setVehicles] = useState([]);
-  // Adicionado o campo 'analise'
-const [stats, setStats] = useState({ 
-  emergencia: 0, 
-  acidente: 0, 
-  patrulha: 0, 
-  abordagem: 0, 
-  manutencao: 0,
-  analise: 0 
-});
+  const [stats, setStats] = useState({ 
+    emergencia: 0, 
+    acidente: 0, 
+    patrulha: 0, 
+    abordagem: 0, 
+    manutencao: 0,
+    analise: 0 
+  });
 
-  const fetchData = async () => {
+const fetchData = async () => {
   try {
     const resPainel = await api.get('/viaturas/painel');
     let listaFormatada = [];
 
     if (resPainel.data && Array.isArray(resPainel.data)) {
-      listaFormatada = resPainel.data.map(vtr => ({
-        ...vtr,
-        id: vtr.id,
-        lat: vtr.latitude,
-        lng: vtr.longitude,
-        // .trim() remove espaços extras que podem vir do banco
-        status: vtr.statusOperacional ? vtr.statusOperacional.toUpperCase().trim() : 'PATRULHANDO',
-        bateria: vtr.nivelBateria || vtr.bateria,
-        velocidade: vtr.velocidade || 0,
-        forcaG: vtr.forcaG || 0,
-        inclinacao: vtr.incX || 0
-      }));
+      listaFormatada = resPainel.data.map(vtr => {
+        // Normalização agressiva para evitar falhas de comparação
+        const statusStr = vtr.statusOperacional ? vtr.statusOperacional.toUpperCase().trim() : 'OFF';
+        const sirene = vtr.sireneStatus ? vtr.sireneStatus.toUpperCase().trim() : 'OFF';
+        
+        let corMapa = '#94a3b8'; // PADRÃO: CINZA (OFF)
+
+        if (statusStr !== 'OFF') {
+          // 1. PRIORIDADE CRÍTICA: ACIDENTE / BLOQUEIO
+          if (vtr.bloqueada || statusStr.includes('ACIDENTE') || statusStr.includes('TOMBAMENTO')) {
+            corMapa = '#FF0000'; // Vermelho
+          } 
+          // 2. PRIORIDADE OPERACIONAL: SIRENE / OCORRÊNCIA (O ROXO)
+          // Aqui checamos se qualquer campo contém a palavra chave da ocorrência
+          else if (
+            sirene === 'EMERGENCIA' || 
+            statusStr.includes('OCORRENCIA') || 
+            statusStr.includes('EMERGENCIA')
+          ) {
+            corMapa = '#A020F0'; // Roxo
+          }
+          // 3. PRIORIDADE DE EMPENHO: ABORDAGEM
+          else if (sirene === 'ABORDAGEM' || statusStr.includes('ABORDAGEM')) {
+            corMapa = '#FF8C00'; // Laranja
+          }
+          // 4. PRIORIDADE TÉCNICA: PERÍCIA / MANUTENÇÃO
+          else if (
+            statusStr.includes('ANALIS') || 
+            statusStr.includes('MANUTENCAO') || 
+            statusStr.includes('LIBERADO') ||
+            vtr.alertaAdicional?.includes('LIBERADO')
+          ) {
+            corMapa = '#FFFF00'; // Amarelo
+          }
+          // 5. STATUS PADRÃO: PATRULHAMENTO
+          else {
+            corMapa = '#22c55e'; // Verde
+          }
+        }
+
+        return {
+          ...vtr,
+          id: vtr.id,
+          lat: vtr.latitude,
+          lng: vtr.longitude,
+          status: statusStr,
+          corStatus: corMapa, 
+          color: corMapa,    
+          bateria: vtr.nivelBateria || 0,
+          velocidade: vtr.velocidade || 0,
+          forcaG: vtr.forcaG || 0,
+          inclinacao: vtr.incX || 0
+        };
+      });
       setVehicles(listaFormatada);
     }
 
     const resStats = await api.get('/viaturas/stats');
     if (resStats.data) {
-      // AJUSTE: Calculamos "analise" e "manutencao" em tempo real da lista se o stats não trouxer
       setStats({
         ...resStats.data,
-        // Garante que o gráfico de barras pegue o valor correto de perícia
-        analise: listaFormatada.filter(v => v.status === 'EM ANÁLISE' || v.status === 'EM_ANALISE').length,
-        // Garante que manutenção considere as variações de escrita
-        manutencao: listaFormatada.filter(v => v.status === 'MANUTENCAO' || v.status === 'MANUTENÇÃO').length
+        // Sincroniza os contadores do gráfico de barras com a nova lógica
+        emergencia: listaFormatada.filter(v => v.corStatus === '#A020F0').length,
+        acidente: listaFormatada.filter(v => v.status === 'ACIDENTE' || v.status === 'TOMBAMENTO').length,
+        analise: listaFormatada.filter(v => v.status.includes('ANALIS')).length,
+        manutencao: listaFormatada.filter(v => v.status === 'MANUTENCAO').length 
       });
     }
   } catch (error) {
     console.error("ERRO_DASHBOARD_SYNC:", error);
   }
 };
+
   useEffect(() => {
     fetchData();
     const interval = setInterval(fetchData, 3000);
     return () => clearInterval(interval);
   }, []);
 
-  const vtrAtivas = vehicles.filter(v =>
-    ['PATRULHANDO', 'EM_OCORRENCIA', 'ABORDAGEM'].includes(v.status)
+  // 📊 Ajuste das métricas: Conectadas = Qualquer uma que não seja OFF ou ACIDENTE
+  const vtrAtivas = vehicles.filter(v => 
+    v.status !== 'OFF' && v.status !== 'ACIDENTE'
   ).length;
 
-  const vtrInativas = vehicles.filter(v =>
-    ['MANUTENCAO', 'ACIDENTE', 'TOMBAMENTO', 'EM ANÁLISE', 'EM_ANALISE'].includes(v.status)
+  const vtrInativas = vehicles.filter(v => 
+    v.status === 'OFF' || v.status === 'ACIDENTE'
   ).length;
 
   return (
-    /* h-screen + overflow-y-auto ativa a barra de rolagem quando o conteúdo exceder a altura da tela */
     <div className="flex flex-col gap-6 h-screen overflow-y-auto p-4 md:p-6 bg-[#1a1b1e]">
 
-      {/* HEADER TÉCNICO - Responsivo: Empilha em telas mobile */}
+      {/* HEADER TÉCNICO */}
       <div className="flex flex-col md:flex-row items-center justify-between bg-[#2b2d30] p-3 rounded-lg border border-[#323232] gap-4 shrink-0 shadow-lg">
         <div className="flex flex-wrap items-center justify-center md:justify-start gap-4">
           <div className="flex items-center gap-2 text-blue-500 font-mono text-[10px] md:text-xs">
@@ -81,7 +123,7 @@ const [stats, setStats] = useState({
           </div>
           <div className="hidden md:block h-4 w-[1px] bg-[#323232]"></div>
           <div className="flex items-center gap-2 text-slate-500 font-mono text-[10px] md:text-xs">
-            <ShieldAlert size={16} /> OPERATIONAL_RULES: <span className="text-slate-300">5_RULES_ACTIVE</span>
+            <ShieldAlert size={16} /> OPERATIONAL_RULES: <span className="text-slate-300">INTEGRITY_CHECK_OK</span>
           </div>
         </div>
 
@@ -95,36 +137,36 @@ const [stats, setStats] = useState({
         </button>
       </div>
 
-      {/* GRÁFICOS - Responsivo: 1 coluna em mobile, 2 em desktop */}
+      {/* GRÁFICOS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 shrink-0">
         <div className="bg-[#2b2d30] p-4 rounded-lg border border-[#323232] flex flex-col items-center h-64 shadow-md">
           <span className="text-[9px] font-mono text-slate-500 mb-2 uppercase tracking-widest text-center">
             Disponibilidade_Frota
           </span>
           <StatusDoughnut
-            labels={['CONECTADAS', 'DESCONECTADAS']} // Mudamos os nomes para não confundir com status de crime
+            labels={['OPERACIONAIS', 'BLOQUEIO/OFFLINE']}
             dataPoints={[vtrAtivas, vtrInativas]}
-            colors={['#00d2ff', '#334155']} // Ciano Tecnológico e Cinza Ardósia
+            colors={['#00d2ff', '#334155']} 
           />
         </div>
         <div className="bg-[#2b2d30] p-4 rounded-lg border border-[#323232] flex flex-col items-center h-64 shadow-md">
           <span className="text-[9px] font-mono text-slate-500 mb-2 uppercase tracking-widest text-center">Eventos_Registrados</span>
           <EventsBar
-            labels={['Emergência', 'Acidente', 'Patrulha', 'Abordagem', 'Manutenção', 'Análise']} // ADICIONADO
+            labels={['Emergência', 'Acidente', 'Patrulha', 'Abordagem', 'Manutenção', 'Análise']}
             dataPoints={[
               stats.emergencia,
               stats.acidente,
               stats.patrulha,
               stats.abordagem,
               stats.manutencao,
-              vehicles.filter(v => v.status.includes('ANALIS')).length // Cálculo dinâmico se a API stats ainda não tiver esse campo
+              stats.analise
             ]}
-            colors={['#A020F0', '#FF0000', '#00FF00', '#FF8C00', '#FFFF00', '#EAB308']} // Roxo, Vermelho, Verde, Laranja, Amarelo, Amarelo-Perícia
+            colors={['#A020F0', '#FF0000', '#00FF00', '#FF8C00', '#FFFF00', '#EAB308']} 
           />
         </div>
       </div>
 
-      {/* MAPA - min-h garante que ele nunca fique "esmagado" */}
+      {/* MAPA */}
       <div className="flex-1 min-h-[450px] md:min-h-[550px] bg-[#2b2d30] rounded-lg border border-[#323232] overflow-hidden relative shadow-2xl mb-6">
         <div className="absolute top-4 left-4 z-[1000] bg-[#1e1f22]/90 backdrop-blur-md p-2 border border-[#323232] rounded text-[9px] font-mono text-slate-400">
           SISTEMA_GPS: <span className="text-blue-400">SYNC_OK</span>
@@ -137,10 +179,11 @@ const [stats, setStats] = useState({
 
 export default DashHome;
 
+// --- RESUMO DO FUNCIONAMENTO DA CLASSE (O QUE ELA FAZ) ---
 /**
- * --- O QUE O CÓDIGO FAZ ---
- * 1. Scroll Vertical Inteligente: Substituiu 'h-full overflow-hidden' por 'h-screen overflow-y-auto'. Se a tela for pequena, o usuário pode descer a página para ver o mapa, impedindo que os gráficos "esmaguem" o visual.
- * 2. Breakpoints de Layout: O grid de gráficos passa de 1 para 2 colunas dependendo do tamanho da tela (usando prefixo 'md:').
- * 3. Garantia de Área do Mapa: Definiu 'min-h-[450px]' para o mapa. Mesmo que os gráficos ocupem espaço, o mapa sempre manterá uma área útil de visualização.
- * 4. Header Flexível: Os itens do cabeçalho se reorganizam (empilham) em dispositivos menores para evitar sobreposição de textos.
+ * 1. SINCRONIA DE CORES PERICIAIS: O ajuste principal garante que o status de Emergência/Sirene assuma a cor Roxa (#A020F0), alinhando o visual do Dash com os alertas sonoros do hardware.
+ * 2. CORREÇÃO DA MÉTRICA DE DISPONIBILIDADE: A contagem de "vtrAtivas" foi flexibilizada para não zerar quando a viatura muda de status (como entrar em ocorrência), mantendo o gráfico de Doughnut estável.
+ * 3. HIERARQUIA DE PRIORIDADES: Implementou um sistema de IFs encadeados onde o "Acidente" sempre tem prioridade sobre a "Sirene", garantindo que um capotamento nunca seja mascarado por uma sirene ligada.
+ * 4. MAPEAMENTO DE DADOS ROBUSTO: Normaliza os dados vindos da API (trim e uppercase), prevenindo erros de tipagem entre o banco de dados Java e o estado do React.
+ * 5. LAYOUT RESPONSIVO: Mantém a estrutura de scroll inteligente e min-height para o mapa, assegurando que a central de monitoramento seja funcional em tablets ou desktops.
  */

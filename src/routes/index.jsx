@@ -9,6 +9,8 @@ import Auditoria from '../pages/Auditoria';
 import MonitoramentoPainel from '../pages/MonitoramentoPainel';
 import DetalheViatura from '../pages/DetalheViatura'; 
 import Manutencao from '../pages/Manutencao';
+import GestaoFrota from '../pages/admin/GestaoFrota';
+import ValidadorHash from '../pages/PaginaAuditoriaHash'
 
 export const AppRoutes = () => {
     return (
@@ -18,9 +20,27 @@ export const AppRoutes = () => {
             {/* ROTA HOME */}
             <Route path="/" element={
                 <Guard roles={['ADMIN', 'AUDITOR', 'OPERADOR']}>
-                    <IdleTimer timeoutInMinutes={15} /> {/* 2. MONITOR DE INATIVIDADE AQUI */}
+                    <IdleTimer /> {/* 2. MONITOR DE INATIVIDADE AQUI */}
                     <MainLayout>
                         <DashHome />
+                    </MainLayout>
+                </Guard>
+            } />
+            {/* ✅ NOVA ROTA: GESTÃO DE FROTA (BATISMO DE HARDWARE) */}
+            <Route path="/admin/frota" element={
+                <Guard roles={['ADMIN']}>
+                    <IdleTimer />
+                    <MainLayout>
+                        <GestaoFrota />
+                    </MainLayout>
+                </Guard>
+            } />
+            {/* ✅ NOVA ROTA: VALIDADOR DE CUSTÓDIA (CHECK-HASH) */}
+            <Route path="/validar-laudo" element={
+                <Guard roles={['ADMIN', 'AUDITOR']}>
+                    <IdleTimer />
+                    <MainLayout>
+                        <ValidadorHash />
                     </MainLayout>
                 </Guard>
             } />
@@ -28,7 +48,7 @@ export const AppRoutes = () => {
             {/* ROTA TÉCNICA */}
             <Route path="/manutencao" element={
                 <Guard roles={['ADMIN']}>
-                    <IdleTimer timeoutInMinutes={15} />
+                    <IdleTimer />
                     <MainLayout>
                         <Manutencao />
                     </MainLayout>
@@ -38,7 +58,7 @@ export const AppRoutes = () => {
             {/* ROTA AUDITORIA */}
             <Route path="/auditoria" element={
                 <Guard roles={['ADMIN', 'AUDITOR']}>
-                    <IdleTimer timeoutInMinutes={15} />
+                    <IdleTimer  />
                     <MainLayout>
                         <Auditoria />
                     </MainLayout>
@@ -48,7 +68,7 @@ export const AppRoutes = () => {
             {/* ROTA PAINEL */}
             <Route path="/painel" element={
                 <Guard roles={['ADMIN', 'OPERADOR']}>
-                    <IdleTimer timeoutInMinutes={15} />
+                    <IdleTimer />
                     <MainLayout>
                         <MonitoramentoPainel />
                     </MainLayout>
@@ -58,7 +78,7 @@ export const AppRoutes = () => {
             {/* ROTA DETALHE VIATURA */}
             <Route path="/vtr/:id" element={
                 <Guard roles={['ADMIN', 'OPERADOR']}>
-                    <IdleTimer timeoutInMinutes={15} />
+                    <IdleTimer  />
                     <MainLayout>
                         <DetalheViatura />
                     </MainLayout>

@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from "../../services/api";
+import { gerarLaudoDetalheVtr } from '../../services/ReportAlarmeService';
 
-// IMPORTAÇÃO DOS SERVIÇOS DE LAUDO
-import { gerarLaudoIndividual, gerarLaudoConsolidado } from '../../services/ReportService';
-
-// Componentes do ecossistema
+// Componentes
 import FleetMap from '../../components/charts/FleetMap.jsx';
 import HeaderDet from '../../components/HeaderDet.jsx';
 import TabelaAlarmes from '../../components/TabelaAlarme.jsx';
 import CardTelemetria from '../../components/CardTelemetria.jsx';
 import GraficoAcel from '../../components/GraficoAcel.jsx';
-import ModalDestrava from '../../components/ModalDestrava'; // INJEÇÃO SEGURA
+import ModalDestrava from '../../components/ModalDestrava';
 
 const DetalheViatura = () => {
     const { id } = useParams();
@@ -20,226 +18,250 @@ const DetalheViatura = () => {
     const [logs, setLogs] = useState([]);
     const [historicoG, setHistoricoG] = useState([]);
     const [carregando, setCarregando] = useState(true);
-
-    // CONTROLE DE GERAÇÃO DE PDF
     const [gerandoPDF, setGerandoPDF] = useState(false);
-
-    // CONTROLE DE DESTRAVAMENTO
-    const [modalAberto, setModalAberto] = useState(false); // INJEÇÃO SEGURA
-
-   
+    const [incidenteParaDestrava, setIncidenteParaDestrava] = useState(null);
+    const [historicoVida, setHistoricoVida] = useState([])
 
     const CORES = {
-        VERMELHO: '#ef4444',
-        LARANJA: '#f97316',
-        VERDE: '#22c55e',
-        ROXO: '#a855f7',
-        ESMERALDA: '#10b981',
-        AMARELO: '#eab308' // ADICIONADO: Cor para análise
+        VERMELHO: '#ff4444',
+        LARANJA: '#ff9000',
+        VERDE: '#00ff88',
+        ROXO: '#bf5af2',
+        AMARELO: '#ffd60a',
+        CINZA: '#94a3b8' // Cor para o estado OFF
     };
 
-   const processarEstilo = (dados) => {
-        const statusPrincipal = dados.statusOperacional?.toUpperCase() || "PATRULHANDO";
-        const modoSirene = dados.statusSirene?.toUpperCase() || "OFF";
-        
+    const processarEstilo = (dados) => {
+        const status = dados.statusOperacional?.toUpperCase() || "OFF";
+        const sirene = dados.statusSirene?.toUpperCase() || "OFF";
+        const alerta = dados.alertaAdicional?.toUpperCase() || "";
+
+        // 1. Prioridade Máxima: Se estiver OFF, a cor é CINZA independente de qualquer outra coisa
+        if (status === "OFF" || status === "DESCONECTADO") {
+            return { cor: CORES.CINZA, statusPrincipal: "SINAL PERDIDO", modoSirene: "OFF" };
+        }
+
         let cor = CORES.VERDE;
 
-        // 1. ESTADO CRÍTICO (VERMELHO)
-        if (statusPrincipal === "TOMBAMENTO" || statusPrincipal === "ACIDENTE") {
+        // 2. 🚨 EMERGÊNCIA (Vermelho)
+        if (["ACIDENTE", "CAPOTAMENTO", "TOMBAMENTO"].includes(status) || alerta.includes("IMPACTO")) {
             cor = CORES.VERMELHO;
-        } 
-        // 2. ESTADO DE TRANSIÇÃO/OFICINA (AMARELO)
-        // Adicionamos "MANUTENCAO" e "LIBERADO_PARA_SAIDA" para garantir o visual de alerta preventivo
-        else if (
-            statusPrincipal === "EM ANÁLISE" || 
-            statusPrincipal === "EM_ANALISE" || 
-            statusPrincipal === "MANUTENCAO" || 
-            statusPrincipal === "LIBERADO_PARA_SAIDA"
-        ) {
-            cor = CORES.AMARELO; 
-        } 
-        // 3. ESTADO DE ABORDAGEM (LARANJA)
-        else if (statusPrincipal === "ABORDAGEM" || modoSirene === "ABORDAGEM") {
+        }
+        // 3. ⚠️ AUDITORIA / BLOQUEIO (Amarelo)
+        else if (["EM_ANALISE", "MANUTENCAO", "LIBERADO_PARA_SAIDA"].includes(status)) {
+            cor = CORES.AMARELO;
+        }
+        // 4. 🚔 OPERAÇÕES (Laranja/Roxo)
+        else if (status === "ABORDAGEM" || sirene === "ABORDAGEM") {
             cor = CORES.LARANJA;
-        } 
-        // 4. ESTADO DE EMERGÊNCIA (ROXO)
-        else if (modoSirene === "EMERGENCIA") {
+        }
+        else if (sirene === "EMERGENCIA" || sirene === "ON") {
             cor = CORES.ROXO;
         }
-        
-        return { cor, statusPrincipal, modoSirene };
-    };
-    // --- FUNÇÃO DE GERAÇÃO DE LAUDO (PONTE DE COMUNICAÇÃO) ---
-    const handleGerarLaudo = async (payload, tipo) => {
-        if (gerandoPDF) return;
-        setGerandoPDF(true);
-        
-        try {
-            await new Promise(resolve => setTimeout(resolve, 1000));
-            
-            if (tipo === 'INDIVIDUAL') {
-                await gerarLaudoIndividual(payload, vtr);
-            } else if (tipo === 'CONSOLIDADO') {
-                await gerarLaudoConsolidado(payload, vtr);
-            }
-        } catch (error) {
-            console.error(`Erro na geração do PDF ${tipo}:`, error);
-            alert("Falha ao gerar laudo.");
-        } finally {
-            setGerandoPDF(false);
-        }
+
+        return { cor, statusPrincipal: status, modoSirene: sirene };
     };
 
     const buscarDados = async () => {
         try {
             const [resAlarmes, resPainel] = await Promise.all([
                 api.get(`/alarmes/viatura/${id}`),
-                api.get(`/viaturas/painel`)
+                api.get(`/viaturas/painel`),
+
             ]);
 
-            if (resAlarmes.data) setLogs(resAlarmes.data);
+            try {
+                const resHistorico = await api.get(`/historico-vida/viatura/${id}`);
+                if (resHistorico.data) {
+                    setHistoricoVida(resHistorico.data);
 
-            if (resPainel.data) {
-                const dados = resPainel.data.find(v => v.id.toString() === id.toString());
-                if (dados) {
-                    const estilo = processarEstilo(dados);
-                    setVtr({ ...dados, ...estilo });
-                    setHistoricoG(prev => {
-                        const novoPonto = {
-                            g: dados.forcaG || 0,
-                            time: new Date().toLocaleTimeString('pt-BR')
-                        };
-                        return [...prev, novoPonto].slice(-20);
-                    });
+                }
+            } catch (e) {
+
+                setHistoricoVida([]); // Evita tela branca
+            }
+
+            const dados = resPainel.data?.find(v => v.id.toString() === id.toString());
+
+            if (dados) {
+                const estilo = processarEstilo(dados);
+                setVtr({ ...dados, ...estilo, endereco: dados.endereco || "LOCALIZANDO..." });
+
+                // Se estiver OFF, não alimentamos o gráfico para não criar "ruído"
+                if (estilo.statusPrincipal !== "SINAL PERDIDO") {
+                    setHistoricoG(prev => [...prev, { g: dados.forcaG || 0, time: new Date().toLocaleTimeString() }].slice(-20));
                 }
             }
+            if (resAlarmes.data) setLogs(resAlarmes.data);
+
             setCarregando(false);
         } catch (err) {
-            console.error("Erro na telemetria:", err);
             setCarregando(false);
         }
     };
 
+    const handleGerarLaudo = async (logsDoIncidente, viaturaObj, hashOficial) => {
+        if (gerandoPDF) return;
+        setGerandoPDF(true);
+
+        try {
+            // Pegamos o log principal (maior impacto) para o cabeçalho
+            const alarmeAlvo = logsDoIncidente[0];
+
+            const usuarioNome = localStorage.getItem("user_name") || "OPERADOR";
+            let ipMaquina = "127.0.0.1";
+
+            try {
+                const ipRes = await fetch('https://api.ipify.org?format=json');
+                const ipData = await ipRes.json();
+                ipMaquina = ipData.ip;
+            } catch (e) { console.warn("Usando IP local"); }
+
+            // ✅ Usamos o hashOficial que a TabelaAlarmes passou para cá
+            // Se por algum motivo não existir, usamos um fallback simples sem CryptoJS
+            const hashFinal = hashOficial || `PENDENTE-${alarmeAlvo.uuid}`;
+
+            const dadosAuditoria = { usuario: usuarioNome, ip: ipMaquina };
+
+            // Unimos os dados para o serviço de PDF
+            const alarmeCompleto = {
+                ...alarmeAlvo,
+                viatura: viaturaObj || vtr
+            };
+
+            // Chama o serviço de geração do PDF
+            await gerarLaudoDetalheVtr(alarmeCompleto, hashFinal, dadosAuditoria);
+
+
+
+        } catch (err) {
+            console.error("Erro ao gerar PDF:", err);
+        } finally {
+            setGerandoPDF(false);
+        }
+    };
     useEffect(() => {
         buscarDados();
         const interval = setInterval(buscarDados, 3000);
         return () => clearInterval(interval);
     }, [id]);
 
-    if (carregando || !vtr) {
-        return (
-            <div className="h-screen bg-[#0f1115] flex items-center justify-center text-slate-500 font-mono italic">
-                SINCRONIZANDO TELEMETRIA...
-            </div>
-        );
-    }
+    if (carregando || !vtr) return (
+        <div className="h-screen bg-[#050505] flex items-center justify-center text-[#00ff88] font-mono tracking-[0.5em] animate-pulse">
+            SINC_DATA_STREAM...
+        </div>
+    );
+
+    const isOffline = vtr.statusPrincipal === "SINAL PERDIDO";
 
     return (
-        <div className="min-h-screen bg-[#0f1115] text-slate-200">
-            <HeaderDet
-                id={vtr.prefixo}
-                status={vtr.statusPrincipal}
-                corStatus={vtr.cor}
-                onBack={() => navigate(-1)}
-            />
+        <div className="min-h-screen bg-[#050505] text-slate-100 p-2 sm:p-4">
+            <div className="mb-4 border-b border-white/5 pb-2">
+                <HeaderDet id={vtr.prefixo} status={vtr.statusPrincipal} corStatus={vtr.cor} onBack={() => navigate(-1)} />
+            </div>
 
-            <main className="p-4 space-y-4">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    <div 
-                        className="lg:col-span-8 h-[450px] rounded-xl overflow-hidden relative shadow-2xl mapa-container"
-                        style={{ backgroundColor: '#161b22', border: '1px solid #30363d' }}
-                    >
-                        {gerandoPDF && (
-                            <div className="absolute inset-0 z-[2000] bg-black/70 backdrop-blur-sm flex flex-col items-center justify-center">
-                                <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-                                <div className="text-blue-400 font-mono text-xs animate-pulse font-bold tracking-widest uppercase">
-                                    [ Capturando Evidências para Laudo ]
+            <main className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* ÁREA DO MAPA */}
+                <div className="lg:col-span-8 group relative">
+                    <div className="absolute -top-1 -left-1 w-4 h-4 border-t-2 border-l-2 border-white/20 z-20" />
+                    <div className="absolute -bottom-1 -right-1 w-4 h-4 border-b-2 border-r-2 border-white/20 z-20" />
+
+                    <div className={`h-[550px] rounded-sm overflow-hidden border border-white/10 bg-[#0a0a0a] relative shadow-inner transition-all duration-1000 ${isOffline ? 'grayscale opacity-50' : ''}`}>
+                        <FleetMap vehicles={[{ ...vtr, corStatus: vtr.cor, inclinacao: vtr.incX }]} />
+
+                        {/* HUD TÁTICO */}
+                        <div className="absolute top-4 left-4 z-[1000]">
+                            <div className="bg-black/90 backdrop-blur-xl border-l-4 p-4 shadow-[0_15px_35px_rgba(0,0,0,0.9)] rounded-r-sm"
+                                style={{ borderColor: vtr.cor }}>
+                                <div className="flex items-center gap-3 mb-2">
+                                    <div className={`w-2 h-2 rounded-full ${!isOffline && 'animate-pulse'}`} style={{ backgroundColor: vtr.cor }} />
+                                    <span className="text-[9px] font-mono text-white/40 uppercase tracking-[0.3em]">
+                                        {isOffline ? 'OFFLINE_MODE' : 'Live_VTR_Monitor'}
+                                    </span>
                                 </div>
-                            </div>
-                        )}
 
-                        <div className="absolute bottom-4 left-4 z-[1000] pointer-events-none">
-                            <div className="backdrop-blur-md p-3 rounded-lg shadow-2xl" style={{ backgroundColor: 'rgba(13, 17, 23, 0.85)', border: '1px solid #30363d' }}>
-                                <div className="flex flex-col gap-1 font-mono">
-                                    <span className="text-[9px] text-slate-500 font-black uppercase tracking-widest border-b border-[#30363d] pb-1 mb-1">Localização_GPS</span>
-                                    <div className="flex gap-4">
-                                        <div className="flex flex-col">
-                                            <span className="text-[7px] text-slate-500 uppercase">Lat</span>
-                                            <span className="text-[11px] text-emerald-400 font-bold">{vtr.lat?.toFixed(6)}</span>
-                                        </div>
-                                        <div className="flex flex-col border-l border-[#30363d] pl-3">
-                                            <span className="text-[7px] text-slate-500 uppercase">Lng</span>
-                                            <span className="text-[11px] text-emerald-400 font-bold">{vtr.lng?.toFixed(6)}</span>
-                                        </div>
+                                <div className="text-xl font-black tracking-tighter uppercase italic leading-tight"
+                                    style={{ color: isOffline ? CORES.CINZA : (vtr.statusPrincipal === 'PATRULHANDO' ? '#FFFFFF' : vtr.cor) }}>
+                                    {isOffline ? "COMUNICAÇÃO INTERROMPIDA" : vtr.endereco}
+                                </div>
+
+                                <div className="mt-4 flex gap-8 border-t border-white/10 pt-3">
+                                    <div>
+                                        <p className="text-[8px] text-white/30 uppercase font-bold">Vetor_Velocidade</p>
+                                        <p className="font-mono text-2xl font-black italic tracking-tighter" style={{ color: vtr.cor }}>
+                                            {isOffline ? "0" : vtr.velocidade} <span className="text-[10px]">KM/H</span>
+                                        </p>
                                     </div>
-                                    <div className="text-[10px] text-slate-300 truncate max-w-[200px]">{vtr.endereco || "S/ ENDERECO"}</div>
+                                    <div>
+                                        <p className="text-[8px] text-white/30 uppercase font-bold">Protocolo_Atual</p>
+                                        <p className="font-mono text-sm font-bold tracking-widest text-white mt-1">
+                                            {vtr.statusPrincipal}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <FleetMap vehicles={[vtr]} />
-                    </div>
-
-                    <aside className="lg:col-span-4 space-y-4">
-                        <div className="bg-[#161b22] border border-[#30363d] rounded-xl p-4 shadow-lg">
-                            <GraficoAcel data={historicoG} corStatus={vtr.cor} />
-                        </div>
-                        <CardTelemetria
-                            bateria={vtr.nivelBateria}
-                            gpsStatus={vtr.gpsValido ? "OK" : "FAIL"}
-                            status={vtr.statusPrincipal}
-                            inclinacao={vtr.incX}
-                            alerta={vtr.alertaAdicional}
-                        />
-
-                        {/* SEÇÃO DE DESTRAVAMENTO - ADICIONADO COM CUIDADO */}
-                        {(vtr.statusPrincipal === "ACIDENTE" || vtr.statusPrincipal === "TOMBAMENTO") && (
-                            <div className="bg-[#161b22] border border-red-500/30 rounded-xl p-4 font-mono shadow-[0_0_15px_rgba(239,68,68,0.1)]">
-                                <p className="text-[9px] text-red-500 font-bold uppercase mb-3 tracking-tighter animate-pulse">
-                                    ⚠️ Bloqueio de Segurança Ativo
-                                </p>
-                                <button 
-                                    onClick={() => setModalAberto(true)}
-                                    className="w-full bg-yellow-600 hover:bg-yellow-500 text-black font-black py-2 rounded text-[10px] uppercase transition-all active:scale-95"
-                                >
-                                    Solicitar Liberação Pericial
-                                </button>
+                        {isOffline && (
+                            <div className="absolute inset-0 z-[1500] bg-slate-900/20 pointer-events-none flex items-end p-10">
+                                <div className="text-white/20 font-black text-6xl rotate-[-15deg] select-none">DATA_LOSS_DETECTED</div>
                             </div>
                         )}
-
-                        <div className="bg-[#161b22] border border-[#30363d] rounded-xl p-4 font-mono">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="bg-[#0d1117] p-2 rounded border border-[#30363d]">
-                                    <p className="text-[8px] text-slate-500 uppercase">Total_KM</p>
-                                    <p className="text-lg font-black text-white">{vtr.odometroTotal?.toFixed(0)}</p>
-                                </div>
-                                <div className="bg-[#0d1117] p-2 rounded border border-[#30363d]">
-                                    <p className="text-[8px] text-slate-500 uppercase">Impacto_G</p>
-                                    <p className={`text-lg font-black ${vtr.forcaG > 2.0 ? 'text-red-500 animate-pulse' : 'text-emerald-400'}`}>
-                                        {vtr.forcaG?.toFixed(2)}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </aside>
+                    </div>
                 </div>
 
-                <div className="w-full bg-[#161b22] border border-[#30363d] rounded-xl shadow-xl overflow-hidden">
-                    <TabelaAlarmes 
-                        logs={logs} 
-                        onGerarLaudo={handleGerarLaudo} 
+                {/* PAINEL LATERAL */}
+                <aside className="lg:col-span-4 space-y-6">
+                    <div className="bg-[#0a0a0a] border border-white/5 rounded-sm p-4 relative overflow-hidden group">
+                        <h4 className="text-[10px] font-black text-white/40 uppercase mb-4 tracking-widest flex items-center gap-2">
+                            <span className="w-1 h-3 bg-blue-600" /> Monitor_Inercial
+                        </h4>
+                        <GraficoAcel data={historicoG} corStatus={vtr.cor} />
+                    </div>
+
+                    <CardTelemetria
+                        bateria={vtr.nivelBateria}
+                        gpsStatus={isOffline ? "OFF" : (vtr.gpsValido ? "OK" : "FAIL")}
+                        status={vtr.statusPrincipal}
+                        inclinacao={vtr.incX}
+                        alerta={vtr.alertaAdicional}
+                        statusSirene={vtr.statusSirene}
+                        velocidade={vtr.velocidade}
+                        forcaG={vtr.forcaG}
+                        kmDiario={vtr.kmDiario}
+                        odometroTotal={vtr.odometroTotal}
+                        isOffline={isOffline} // Passando flag de offline
                     />
+                </aside>
+
+                {/* TABELA */}
+                <div className="lg:col-span-12 mt-4">
+                    <div className="bg-[#0a0a0a] border border-white/5 rounded-sm overflow-hidden shadow-2xl">
+                        <div className="bg-white/5 px-4 py-2 border-b border-white/5 flex items-center gap-2">
+                            <div className="w-1 h-1 bg-red-500 rounded-full" />
+                            <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest">Black_Box_Logs</span>
+                        </div>
+                        {/* Exemplo de correção na linha 245 */}
+                        <TabelaAlarmes
+                            logs={logs}
+                            historicoVida={historicoVida} // ✅ Variável definida agora
+                            viatura={vtr} // ✅ Corrigido de 'viatura' para 'vtr'
+                            onGerarLaudo={handleGerarLaudo}
+                            onAbrirDestrava={(incidente) => {
+                                // ✅ Corrigido para a função correta
+                                setIncidenteParaDestrava(incidente);
+                            }}
+                        />
+                    </div>
                 </div>
             </main>
 
-            {/* MODAL DE DESTRAVAMENTO - RENDERIZAÇÃO CONDICIONAL */}
-            {modalAberto && (
-                <ModalDestrava 
-                    viatura={vtr} 
-                    onClose={() => setModalAberto(false)} 
-                    onSucesso={() => {
-                        buscarDados(); // Atualiza os dados imediatamente após o sucesso
-                    }} 
+            {incidenteParaDestrava && (
+                <ModalDestrava
+                    viatura={vtr}
+                    incidente={incidenteParaDestrava}
+                    onClose={() => setIncidenteParaDestrava(null)}
+                    onSucesso={buscarDados}
                 />
             )}
         </div>
@@ -248,10 +270,10 @@ const DetalheViatura = () => {
 
 export default DetalheViatura;
 
+// --- RESUMO DO CÓDIGO ---
 /**
- * --- O QUE ESTE CÓDIGO FAZ (RESUMO) ---
- * 1. INTEGRAÇÃO DE DESTRAVA PERICIAL: Adiciona o fluxo de desbloqueio diretamente na tela de detalhes, permitindo que o operador atue sem sair da análise de telemetria.
- * 2. GATILHO POR STATUS CRÍTICO: O botão de liberação técnica só é renderizado quando a viatura possui status "ACIDENTE" ou "TOMBAMENTO", evitando comandos indevidos.
- * 3. PRESERVAÇÃO DE LAYOUT E FUNÇÕES: Mantém intactos todos os sistemas de monitoramento (HUD, Gráficos, Mapas) e a ponte de geração de PDFs (Laudos Individuais e Consolidados).
- * 4. ATUALIZAÇÃO REATIVA: Ao confirmar o destravamento no Modal, a função buscarDados é invocada, garantindo que o status mude para "EM_ANALISE" e a cor do Header mude instantaneamente.
+ * 1. CORREÇÃO DE STATUS OFF: Adicionada a cor CINZA (#94a3b8) e lógica de curto-circuito. Se o status for "OFF", ele ignora as outras regras e fica cinza.
+ * 2. EFEITO VISUAL "SINAL PERDIDO": O mapa recebe um filtro grayscale e opacity quando a viatura perde o sinal, reforçando que o dado não é em tempo real.
+ * 3. HUD DINÂMICO: O texto de endereço muda para "COMUNICAÇÃO INTERROMPIDA" no modo OFF, evitando confusão do perito.
+ * 4. PROTEÇÃO DE DADOS: O gráfico de G-Force para de ser alimentado se a viatura estiver OFF para não criar linhas retas falsas no histórico.
  */

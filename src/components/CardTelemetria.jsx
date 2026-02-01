@@ -1,106 +1,126 @@
 import React from 'react';
-import { Battery, Signal, Move3d, Gauge, AlertTriangle } from 'lucide-react';
+import { 
+  Battery, Signal, Move3d, Gauge, 
+  Siren, Zap, Map as MapIcon, History 
+} from 'lucide-react';
 
-const CardTelemetria = ({ bateria, gpsStatus, status, inclinacao, alerta }) => {
+const CardTelemetria = ({ 
+  bateria, gpsStatus, status, inclinacao, alerta, 
+  statusSirene, velocidade, forcaG, kmDiario, odometroTotal 
+}) => {
   
-  // 1. SINCRONIA DE CORES (Atualizado com AMARELO)
-  const CORES = {
-    VERMELHO: '#ef4444',
-    LARANJA: '#f97316',
-    VERDE: '#22c55e',
-    ROXO: '#a855f7',
-    AMARELO: '#eab308' // Adicionado para análise
-  };
-
   const statusUpper = status ? status.toUpperCase() : 'PATRULHANDO';
-  const alertaBruto = alerta ? alerta.toUpperCase() : '';
-  
- // ... dentro do seu CardTelemetria
-
-  // Define a cor base do sistema atual
-  let corDinamica = CORES.VERDE;
-  
-  if (statusUpper === 'TOMBAMENTO' || statusUpper === 'ACIDENTE') {
-    corDinamica = CORES.VERMELHO;
-  } 
-  // ADICIONADO: MANUTENCAO agora também ativa o AMARELO
-  else if (statusUpper === 'EM_ANALISE' || statusUpper === 'EM ANÁLISE' || statusUpper === 'MANUTENCAO') {
-    corDinamica = CORES.AMARELO; 
-  } 
-  else if (statusUpper === 'ABORDAGEM') {
-    corDinamica = CORES.LARANJA;
-  } 
-  else if (statusUpper === 'EMERGENCIA' || statusUpper === 'EM_OCORRENCIA') {
-    corDinamica = CORES.ROXO;
-  }
-  
-  // ... resto do código (sensores, isCapotado, etc) permanece igual
-
-  const isCapotado = statusUpper === 'TOMBAMENTO' || Math.abs(inclinacao) > 60;
-  const temAlertaVelocidade = alertaBruto.includes('VELOCIDADE');
-  const temAlertaBateria = alertaBruto.includes('BATERIA') || bateria < 12;
+  const sireneUpper = statusSirene ? statusSirene.toUpperCase() : 'OFF';
 
   const sensores = [
     { 
-      label: 'SISTEMA_ELÉTRICO', 
-      valor: `${bateria || 0}V`, 
-      icon: <Battery size={16} />, 
-      critico: temAlertaBateria,
-      corIcone: temAlertaBateria ? 'text-red-500 animate-pulse' : 'text-emerald-500'
+      label: 'VELOCIDADE', 
+      valor: velocidade?.toFixed(0) || 0, 
+      unidade: 'KM/H',
+      icon: <Gauge size={14} />, 
+      cor: 'text-cyan-400',
+      glow: 'shadow-[0_0_15px_rgba(34,211,238,0.2)]',
+      percent: Math.min((velocidade / 180) * 100, 100)
     },
     { 
-      label: 'SENSOR_INCLINAÇÃO', 
-      valor: isCapotado ? 'PERIGO' : `${inclinacao || 0}°`, 
-      icon: <Move3d size={16} />, 
-      critico: isCapotado,
-      corIcone: isCapotado ? 'text-red-600 animate-bounce' : 'text-slate-400'
+      label: 'FORÇA_G', 
+      valor: forcaG?.toFixed(2) || 0, 
+      unidade: 'G-FORCE',
+      icon: <Zap size={14} />, 
+      cor: forcaG > 1.5 ? 'text-red-500' : 'text-yellow-400',
+      glow: forcaG > 1.5 ? 'shadow-[0_0_15px_rgba(239,68,68,0.3)]' : 'shadow-[0_0_15px_rgba(250,204,21,0.1)]',
+      percent: Math.min((forcaG / 4) * 100, 100)
     },
     { 
-      label: 'REDE_TELEMETRIA', 
-      valor: gpsStatus === 'OK' ? 'CONECTADO' : 'SEM_SINAL', 
-      icon: <Signal size={16} />, 
-      critico: gpsStatus !== 'OK',
-      corIcone: gpsStatus === 'OK' ? 'text-blue-400' : 'text-red-400'
+      label: 'BATERIA', 
+      valor: bateria?.toFixed(1) || 0, 
+      unidade: 'VOLTS',
+      icon: <Battery size={14} />, 
+      cor: bateria < 12 ? 'text-red-500' : 'text-emerald-400',
+      glow: 'shadow-[0_0_10px_rgba(52,211,153,0.1)]',
+      percent: (bateria / 15) * 100
     },
-    { 
-      label: 'ALERTA_VELOCIDADE', 
-      valor: temAlertaVelocidade ? 'EXCESSO' : 'NORMAL', 
-      icon: <Gauge size={16} />, 
-      critico: temAlertaVelocidade,
-      corIcone: temAlertaVelocidade ? 'text-red-500 animate-pulse' : 'text-slate-500'
-    },
+   { 
+      label: 'SIRENE', 
+      valor: sireneUpper, 
+      unidade: 'LOGIC',
+      icon: <Siren size={14} />, 
+      // CORES OFICIAIS FLASH ENGENHARIA
+      cor: sireneUpper === 'EMERGENCIA' ? 'text-red-500' : 
+           sireneUpper === 'ABORDAGEM' ? 'text-orange-500' : 
+           sireneUpper === 'PATRULHA' ? 'text-emerald-500' : 'text-slate-500',
+      
+      glow: sireneUpper === 'EMERGENCIA' ? 'shadow-[0_0_20px_rgba(239,68,68,0.4)]' :
+            sireneUpper === 'ABORDAGEM' ? 'shadow-[0_0_20px_rgba(249,115,22,0.3)]' :
+            sireneUpper === 'PATRULHA' ? 'shadow-[0_0_15px_rgba(16,185,129,0.2)]' : '',
+            
+      percent: sireneUpper !== 'OFF' ? 100 : 0
+    }
+  ];
+
+  const infoSecundaria = [
+    { label: 'KM_DIA', val: kmDiario?.toFixed(1), icon: <MapIcon size={12} /> },
+    { label: 'ODO_TOTAL', val: odometroTotal?.toFixed(0), icon: <History size={12} /> },
+    { label: 'INCLIN', val: `${inclinacao?.toFixed(0)}°`, icon: <Move3d size={12} /> },
+    { label: 'GPS', val: gpsStatus === 'OK' ? 'SINC' : 'FAIL', icon: <Signal size={12} /> },
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3">
-      {sensores.map((item, index) => (
-        <div 
-          key={index} 
-          className={`
-            p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all duration-300 shadow-inner border
-            ${item.critico ? 'bg-red-950/40 border-red-500/50' : 'bg-slate-900/50 border-[#30363d]'}
-          `}
-        >
-          {/* Ícone com a cor dinâmica do VehicleCard ou Alerta */}
-          <div className={`${item.corIcone} mb-1 opacity-90`}>
-            {item.icon}
+    <div className="space-y-3 font-mono">
+      {/* GRID PRINCIPAL - SENSORES DINÂMICOS */}
+      <div className="grid grid-cols-2 gap-3">
+        {sensores.map((s, i) => (
+          <div key={i} className={`relative bg-black/40 border border-white/5 p-3 rounded-tr-xl overflow-hidden group hover:border-white/20 transition-all ${s.glow}`}>
+            {/* Background Decorativo - Scanline */}
+            <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.02),rgba(0,255,0,0.02),rgba(0,0,255,0.02))] z-0 bg-[length:100%_2px,3px_100%]" />
+            
+            <div className="relative z-10">
+              <div className="flex justify-between items-start mb-1">
+                <span className={`p-1 rounded bg-white/5 ${s.cor}`}>{s.icon}</span>
+                <span className="text-[8px] text-white/30 font-black tracking-widest uppercase">{s.label}</span>
+              </div>
+              
+              <div className="flex items-baseline gap-1">
+                <span className={`text-2xl font-black italic tracking-tighter ${s.cor}`}>
+                  {s.valor}
+                </span>
+                <span className="text-[7px] text-slate-500 font-bold">{s.unidade}</span>
+              </div>
+
+              {/* Mini Barra de Progresso Estilizada */}
+              <div className="w-full h-[3px] bg-white/5 mt-2 flex">
+                <div 
+                  className={`h-full transition-all duration-1000 ${s.cor.replace('text', 'bg')}`}
+                  style={{ width: `${s.percent}%` }}
+                />
+              </div>
+            </div>
           </div>
+        ))}
+      </div>
 
-          <span className="text-[7px] text-slate-500 font-black font-mono uppercase tracking-tighter">
-            {item.label}
-          </span>
+      {/* GRID SECUNDÁRIO - INFO COMPACTA */}
+      <div className="grid grid-cols-4 gap-2">
+        {infoSecundaria.map((info, idx) => (
+          <div key={idx} className="bg-[#0a0a0a] border-b border-white/10 p-2 flex flex-col items-center group">
+            <div className="text-white/20 group-hover:text-white/60 transition-colors">{info.icon}</div>
+            <span className="text-[6px] text-white/40 mt-1 uppercase tracking-tighter">{info.label}</span>
+            <span className="text-[9px] font-black text-slate-300">{info.val}</span>
+          </div>
+        ))}
+      </div>
 
-          <span className={`text-[10px] font-black font-mono truncate w-full ${item.critico ? 'text-red-500' : 'text-slate-200'}`}>
-            {item.valor}
-          </span>
-
-          {/* Pequena barra de progresso/status no rodapé do mini-card */}
-          <div 
-            className="w-8 h-[2px] mt-1.5 rounded-full opacity-50" 
-            style={{ backgroundColor: item.critico ? '#ef4444' : corDinamica }}
-          />
+      {/* STATUS BAR FINAL - O "TOQUE ANIMAL" */}
+      <div className="bg-emerald-500/5 border border-emerald-500/20 p-2 rounded-sm flex items-center justify-between overflow-hidden relative">
+        <div className="absolute top-0 left-0 h-full w-1 bg-emerald-500 animate-pulse" />
+        <div className="flex items-center gap-2">
+          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+          <span className="text-[8px] font-black text-emerald-500 tracking-widest">SISTEMA_OPERACIONAL_ATIVO</span>
         </div>
-      ))}
+        <span className="text-[9px] font-mono text-emerald-200/50 italic">
+          vtr_mod.{statusUpper}
+        </span>
+      </div>
     </div>
   );
 };
@@ -108,9 +128,10 @@ const CardTelemetria = ({ bateria, gpsStatus, status, inclinacao, alerta }) => {
 export default CardTelemetria;
 
 /**
- * --- O QUE ESTE CÓDIGO FAZ (RESUMO) ---
- * 1. MANTÉM O DARK MODE: Preserva o fundo 'bg-slate-900/50' e bordas '#30363d' originais para total integração com o painel escuro.
- * 2. CORES DINÂMICAS: Os ícones e as barras de status agora utilizam a paleta do VehicleCard (Verde, Laranja, Roxo) para indicar o modo de operação.
- * 3. ALERTAS REATIVOS: Sensores individuais mudam para fundo 'red-950' e borda vermelha quando detectam perigo (Bateria < 12V ou Inclinação > 60°).
- * 4. ANIMAÇÕES: Mantém as animações de 'pulse' e 'bounce' em sensores críticos para atrair a atenção do operador.
+ * --- O QUE ESTE CÓDIGO FAZ (DESIGN "NUNCA VISTO") ---
+ * 1. HUD SCANLINES: Adicionamos um efeito de linhas de monitor antigo (CRT) via gradiente no fundo dos cards.
+ * 2. GLOW DINÂMICO: Os cards principais emitem um brilho (glow) sutil na cor do sensor, criando profundidade no fundo preto.
+ * 3. TIPOGRAFIA DE IMPACTO: Velocidade e G-Force agora usam tamanhos grandes e itálicos para passar sensação de movimento.
+ * 4. BARRAS DE CARGA: Cada sensor principal tem sua própria barra de progresso tática na base do card.
+ * 5. SEPARAÇÃO DE NÍVEIS: Dividimos o que é "Vital" (Velocidade, Força G, Bateria) do que é "Histórico" (KM, Odo), limpando a visão do operador.
  */

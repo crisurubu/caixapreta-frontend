@@ -1,119 +1,113 @@
-import React from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Tooltip } from 'react-leaflet';
+import React, { useState, useEffect } from 'react';
+import { MapContainer, TileLayer, Marker, Tooltip, useMap } from 'react-leaflet';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { createVehicleIcon } from './VehicleMarker';
 
-const FleetMap = ({ vehicles = [] }) => {
-  const defaultCenter = [-23.5505, -46.6333];
+// 🧭 COMPONENTE: Radar de Borda (O "Pulo do Gato")
+const EdgeIndicators = ({ vehicles }) => {
+  const map = useMap();
+  const [indicators, setIndicators] = useState([]);
 
-  const getCorPorStatus = (status) => {
-    const s = status ? status.toUpperCase() : '';
+  useEffect(() => {
+    const updateIndicators = () => {
+      const bounds = map.getBounds();
+      const newIndicators = vehicles.filter(v => {
+        const lat = v.latitude || v.lat;
+        const lng = v.longitude || v.lng;
+        return lat && lng && !bounds.contains([lat, lng]); // Só pega quem está FORA da tela
+      }).map(v => {
+        const lat = v.latitude || v.lat;
+        const lng = v.longitude || v.lng;
+        
+        // Lógica para projetar o ponto na borda da tela
+        const center = map.getCenter();
+        const iconPoint = map.latLngToContainerPoint([lat, lng]);
+        const size = map.getSize();
+        
+        // Limita o ícone dentro das bordas da moldura (com respiro de 20px)
+        const x = Math.max(20, Math.min(size.x - 20, iconPoint.x));
+        const y = Math.max(20, Math.min(size.y - 20, iconPoint.y));
+        
+        return { ...v, edgeX: x, edgeY: y };
+      });
+      setIndicators(newIndicators);
+    };
 
-    switch (s) {
-      case 'ACIDENTE': 
-        return '#FF0000'; // Vermelho
-      case 'TOMBAMENTO': 
-        return '#FF4500'; // Laranja avermelhado (Tombamento)
-      case 'EMERGENCIA':
-      case 'EM_OCORRENCIA': 
-        return '#A020F0'; // Roxo
-      case 'ABORDAGEM': 
-        return '#FF8C00'; // Laranja
-      case 'EM ANÁLISE':
-      case 'EM_ANALISE':
-        return '#eab308';
-      case 'MANUTENCAO': 
-        return '#FFFF00'; // Amarelo
-      case 'PATRULHA':
-      case 'PATRULHANDO': 
-        return '#00FF00'; // Verde
-      default: 
-        return '#00FF00'; 
-    }
-  };
+    map.on('move zoom', updateIndicators);
+    updateIndicators();
+    return () => map.off('move zoom', updateIndicators);
+  }, [vehicles, map]);
 
   return (
-    <MapContainer 
-      center={defaultCenter} 
-      zoom={14} 
-      style={{ height: '100%', width: '100%' }}
-      zoomControl={false}
-    >
-      <TileLayer
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        attribution='&copy; OpenStreetMap contributors'
-      />
+    <div className="absolute inset-0 pointer-events-none z-[1000]">
+      {indicators.map(v => (
+        <div
+          key={v.id}
+          className="absolute flex items-center justify-center transition-all duration-300"
+          style={{ left: v.edgeX, top: v.edgeY, transform: 'translate(-50%, -50%)' }}
+        >
+          {/* Indicador Visual na Borda */}
+          <div className="flex flex-col items-center">
+             <div className="w-4 h-4 rounded-full border-2 border-white shadow-lg animate-bounce" 
+                  style={{ backgroundColor: v.corStatus || '#22C55E' }}></div>
+             <span className="bg-black/80 text-white text-[7px] px-1 rounded font-bold uppercase">
+               {v.prefixo}
+             </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
 
-      {vehicles.map((vtr) => {
-        // 1. NORMALIZAÇÃO DE CAMPOS (Suporta DTO e Banco)
-        const lat = vtr.latitude || vtr.lat;
-        const lng = vtr.longitude || vtr.lng;
-        const statusAtual = vtr.statusOperacional || vtr.status || 'PATRULHANDO';
+const FleetMap = ({ vehicles = [] }) => {
+  const defaultCenter = [-23.353389, -47.863854]; // Tatuí
 
-        if (!lat || !lng) return null;
+  return (
+    <div className="relative w-full h-full border border-slate-200 rounded-xl overflow-hidden shadow-inner">
+      
+      <MapContainer 
+        center={defaultCenter} 
+        zoom={13} 
+        style={{ height: '100%', width: '100%' }}
+      >
+        {/* Mapa Padrão (Claro) */}
+        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
 
-        // 2. LÓGICA DE ROTAÇÃO: Se o status for TOMBAMENTO, forçamos 180 graus
-        // Caso contrário, usamos a inclinação do hardware ou 0.
-        const anguloIcone = statusAtual.toUpperCase() === 'TOMBAMENTO' ? 180 : (vtr.inclinacao || 0);
-        
-        const corVtr = getCorPorStatus(statusAtual);
+        {/* Radar de Borda: Mostra as VTRs que sumiram da tela */}
+        <EdgeIndicators vehicles={vehicles} />
 
-        return (
-          <Marker 
-            key={vtr.id || Math.random()} 
-            position={[lat, lng]} 
-            // 3. PASSA O ÂNGULO CALCULADO PARA A FÁBRICA DE ÍCONES
-            icon={createVehicleIcon(corVtr, anguloIcone)}
-          >
-            <Tooltip direction="top" offset={[0, -20]} opacity={1}>
-              <div className="font-mono text-[11px] bg-[#1e1f22] text-slate-300 p-2 rounded-md shadow-2xl border border-[#323232] min-w-[180px]">
-                <div className="border-b border-blue-500/50 mb-2 pb-1 flex justify-between items-center">
-                  <span className="font-bold text-blue-400">VTR_{vtr.prefixo || vtr.id}</span>
-                  <span className="text-[9px] text-green-500 font-bold animate-pulse">LIVE</span>
+        {vehicles.map((vtr) => {
+          const lat = vtr.latitude || vtr.lat;
+          const lng = vtr.longitude || vtr.lng;
+          if (!lat || !lng) return null;
+
+          return (
+            <Marker 
+              key={vtr.id} 
+              position={[lat, lng]} 
+              icon={createVehicleIcon(vtr.corStatus || '#22C55E', vtr.inclinacao || 0)}
+            >
+              <Tooltip direction="top" offset={[0, -10]}>
+                <div className="font-mono font-bold text-[10px]">
+                  {vtr.prefixo} | {vtr.velocidade} km/h
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col">
-                    <span className="text-[8px] text-slate-500 uppercase">Velocidade</span>
-                    <span className="text-white font-bold">{vtr.velocidade || 0} km/h</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[8px] text-slate-500 uppercase">Bateria</span>
-                    <span className="text-white font-bold">{vtr.nivelBateria || vtr.bateria || 0}%</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[8px] text-slate-500 uppercase">Status</span>
-                    <span style={{ color: corVtr }} className="font-black text-[9px]">{statusAtual}</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[8px] text-slate-500 uppercase">Trava</span>
-                    <span className={vtr.bloqueada ? "text-red-500 font-bold" : "text-green-500"}>
-                        {vtr.bloqueada ? "BLOQUEADA" : "LIVRE"}
-                    </span>
-                  </div>
-                </div>
-                
-                {vtr.alertaAdicional && (
-                  <div className="mt-2 pt-1 border-t border-red-500/30 text-[9px] text-red-400 animate-bounce">
-                    ⚠️ {vtr.alertaAdicional}
-                  </div>
-                )}
-              </div>
-            </Tooltip>
-
-            <Popup minWidth={200}>
-                <div className="text-[10px] font-mono p-1">
-                  <strong className="text-blue-600">INFORMAÇÕES ADICIONAIS</strong><br/>
-                  <strong>ID:</strong> {vtr.id}<br/>
-                  <strong>Último Sinal:</strong> {vtr.ultimaAtualizacao ? new Date(vtr.ultimaAtualizacao).toLocaleTimeString() : 'N/A'}<br/>
-                  <strong>Alertas:</strong> {vtr.alertaAdicional || 'Nenhum incidente adicional'}
-                </div>
-            </Popup>
-          </Marker>
-        );
-      })}
-    </MapContainer>
+              </Tooltip>
+            </Marker>
+          );
+        })}
+      </MapContainer>
+    </div>
   );
 };
 
 export default FleetMap;
+
+// --- RESUMO DO FUNCIONAMENTO ---
+/**
+ * 1. INDICADORES DE BORDA (EdgeIndicators): Detecta via código quais viaturas estão fora do campo de visão atual do mapa e cria pequenos "balões" que ficam presos na moldura da tela, apontando a direção da unidade.
+ * 2. MAPA PADRÃO RESTAURADO: Voltou para a camada do OpenStreetMap (Claro), garantindo a legibilidade das ruas e cidades conforme solicitado.
+ * 3. LÓGICA DE CLAMPING: Os indicadores de borda calculam a posição do contêiner e limitam os ícones para que nunca saiam da área visível, funcionando como um radar de videogame.
+ * 4. FEEDBACK DINÂMICO: Os balões na borda piscam e herdam a cor da regra de negócio (Verde para patrulha, Roxo para ocorrência), permitindo vigilância total mesmo em zoom alto.
+ */
